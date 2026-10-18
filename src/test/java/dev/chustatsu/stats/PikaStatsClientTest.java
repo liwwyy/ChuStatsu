@@ -11,6 +11,138 @@ import org.junit.Test;
 
 public final class PikaStatsClientTest {
     @Test
+    public void keepsSuccessfulStatsDuringATransientRefreshFailure() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger leaderboards = new AtomicInteger();
+        server.createContext("/api/profile/", exchange -> {
+            if (exchange.getRequestURI().getQuery() != null && leaderboards.incrementAndGet() > 1) {
+                exchange.sendResponseHeaders(503, -1);
+            } else {
+                byte[] body = (exchange.getRequestURI().getQuery() == null ? "{}"
+                    : "{\"Wins\":{\"entries\":[{\"id\":\"Alice\",\"value\":3}]}}")
+                    .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                try (var output = exchange.getResponseBody()) { output.write(body); }
+            }
+            exchange.close();
+        });
+        server.start();
+        var clock = new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
+        PikaStatsClient client = new PikaStatsClient("http://127.0.0.1:"
+            + server.getAddress().getPort() + "/api/profile/", () -> "test-key", clock::get);
+        try {
+            StatsView success = await(client, "Alice", 0);
+            assertEquals(StatsView.Status.READY, success.status());
+            clock.addAndGet(301_000L);
+            assertEquals(success, client.get("Alice", 0, 0, 300));
+            long deadline = System.currentTimeMillis() + 3_000L;
+            while (leaderboards.get() < 2 && System.currentTimeMillis() < deadline) Thread.sleep(20);
+            assertEquals(2, leaderboards.get());
+            long observeUntil = System.currentTimeMillis() + 1_000L;
+            do {
+                assertEquals(success, client.get("Alice", 0, 0, 300));
+                Thread.sleep(20);
+            } while (System.currentTimeMillis() < observeUntil);
+            assertEquals(2, leaderboards.get());
+        } finally {
+            client.close();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    public void neverForwardsThePrivateKeyToARedirectTarget() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger redirected = new AtomicInteger();
+        server.createContext("/api/profile/", exchange -> {
+            exchange.getResponseHeaders().set("Location", "/untrusted");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        server.createContext("/untrusted", exchange -> {
+            redirected.incrementAndGet();
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+        });
+        server.start();
+        PikaStatsClient client = new PikaStatsClient("http://127.0.0.1:"
+            + server.getAddress().getPort() + "/api/profile/", () -> "private-test-key");
+        try {
+            assertEquals("API HTTP 302", await(client, "Alice", 0).message());
+            assertEquals(0, redirected.get());
+        } finally {
+            client.close();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    public void sendsKeyToBothEndpointsAndPacesBelowThePerMinuteLimit() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        java.util.List<String> keys = new java.util.concurrent.CopyOnWriteArrayList<>();
+        java.util.List<Long> times = new java.util.concurrent.CopyOnWriteArrayList<>();
+        server.createContext("/api/profile/", exchange -> {
+            keys.add(exchange.getRequestHeaders().getFirst("X-Api-Key"));
+            times.add(System.nanoTime());
+            byte[] body = (exchange.getRequestURI().getQuery() == null ? "{}"
+                : "{\"Wins\":{\"entries\":[{\"id\":\"Alice\",\"value\":3}]}}")
+                .getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, body.length);
+            try (var output = exchange.getResponseBody()) { output.write(body); }
+            exchange.close();
+        });
+        server.start();
+        PikaStatsClient client = new PikaStatsClient("http://127.0.0.1:"
+            + server.getAddress().getPort() + "/api/profile/", () -> "  test-key  ");
+        try {
+            assertEquals(StatsView.Status.READY, await(client, "Alice", 0).status());
+            assertEquals(java.util.List.of("test-key", "test-key"), keys);
+            assertTrue("Keep request spacing above 500ms", times.get(1) - times.get(0) >= 500_000_000L);
+        } finally {
+            client.close();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    public void pausesForMissingOrRejectedKeyAndRetriesImmediatelyAfterEditingIt() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger calls = new AtomicInteger();
+        java.util.concurrent.atomic.AtomicReference<String> key = new java.util.concurrent.atomic.AtomicReference<>("");
+        server.createContext("/api/profile/", exchange -> {
+            calls.incrementAndGet();
+            if (!"working-key".equals(exchange.getRequestHeaders().getFirst("X-Api-Key"))) {
+                exchange.sendResponseHeaders(401, -1);
+            } else {
+                byte[] body = (exchange.getRequestURI().getQuery() == null ? "{}"
+                    : "{\"Wins\":{\"entries\":[{\"id\":\"Alice\",\"value\":3}]}}")
+                    .getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, body.length);
+                try (var output = exchange.getResponseBody()) { output.write(body); }
+            }
+            exchange.close();
+        });
+        server.start();
+        PikaStatsClient client = new PikaStatsClient("http://127.0.0.1:"
+            + server.getAddress().getPort() + "/api/profile/", key::get);
+        try {
+            assertEquals("API key required", client.get("Alice", 0, 0, 300).message());
+            assertEquals(0, calls.get());
+            key.set("rejected-key");
+            assertEquals("Invalid API key", await(client, "Alice", 0).message());
+            assertTrue(client.authenticationFailed());
+            assertEquals("Invalid API key", client.get("Bobby", 0, 0, 300).message());
+            assertEquals(1, calls.get());
+            key.set("working-key");
+            assertEquals(StatsView.Status.READY, await(client, "Alice", 0).status());
+            assertEquals(3, calls.get());
+        } finally {
+            client.close();
+            server.stop(0);
+        }
+    }
+
+    @Test
     public void readsThePlayersEntryRatherThanTheLeaderboardTotal() {
         String body = "{" +
             "\"Wins\":{\"metadata\":{\"total\":5000},\"entries\":[{\"id\":\"Other\",\"value\":\"99\"},{\"id\":\"Alice\",\"value\":\"5\"}]}," +

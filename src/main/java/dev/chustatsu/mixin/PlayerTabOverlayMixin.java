@@ -15,7 +15,7 @@ import net.minecraft.scoreboard.ScoreboardObjective;
 public abstract class PlayerTabOverlayMixin {
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
     private void chustatsu$replaceTab(int width, Scoreboard scoreboard, ScoreboardObjective objective, CallbackInfo ci) {
-        if (ChuStatsu.controller().shouldRenderTab()) ci.cancel();
+        if (ChuStatsu.controller().shouldSuppressVanillaTab()) ci.cancel();
     }
 
     @Inject(method = "getDisplayName", at = @At("RETURN"), cancellable = true)

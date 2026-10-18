@@ -23,6 +23,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import java.util.function.LongSupplier;
+import dev.chustatsu.ApiKeyCapture;
 import dev.chustatsu.ChuStatsu;
 import dev.chustatsu.ChuStatsuConfig;
 
@@ -31,7 +34,7 @@ public final class PikaStatsClient {
     private static final String BASE = "https://stats.pika-network.net/api/profile/";
     private static final String[] MODES = {"ALL_MODES", "SOLO", "DOUBLES", "QUAD"};
     private static final String[] PERIODS = {"total", "weekly", "monthly", "yearly"};
-    private static final long REQUEST_SPACING_MS = 250L;
+    private static final long REQUEST_SPACING_MS = 550L;
     private final ExecutorService worker = Executors.newFixedThreadPool(4, task -> {
         Thread thread = new Thread(task, "ChuStatsu Pika API");
         thread.setDaemon(true);
@@ -40,21 +43,37 @@ public final class PikaStatsClient {
     private final Map<String, Entry> cache = new ConcurrentHashMap<>();
     private final String base;
     private final BooleanSupplier debugLogging;
+    private final Supplier<String> apiKey;
+    private final LongSupplier cacheClock;
+    private volatile String rejectedKey;
     private final Map<String, ProfileData> profiles = new ConcurrentHashMap<>();
     private final AtomicInteger queued = new AtomicInteger();
     private volatile long blockedUntil;
     private final AtomicLong nextRequestAt = new AtomicLong();
 
-    private record Entry(StatsView view, long fetchedAt, CompletableFuture<StatsView> pending) {}
+    private record Entry(StatsView view, long fetchedAt, CompletableFuture<StatsView> pending, String credential) {}
     private record ProfileData(Integer level, String guild, String rank, Set<String> friends, long fetchedAt) {}
 
-    public PikaStatsClient() { this(BASE, () -> ChuStatsuConfig.debugMode); }
+    public PikaStatsClient() { this(BASE, () -> ChuStatsuConfig.debugMode, () -> ChuStatsuConfig.apiKey, System::currentTimeMillis); }
 
-    PikaStatsClient(String base) { this(base, () -> false); }
+    PikaStatsClient(String base) { this(base, () -> "local-test-key"); }
 
-    private PikaStatsClient(String base, BooleanSupplier debugLogging) {
+    PikaStatsClient(String base, Supplier<String> apiKey) { this(base, apiKey, System::currentTimeMillis); }
+
+    PikaStatsClient(String base, Supplier<String> apiKey, LongSupplier cacheClock) {
+        this(base, () -> false, apiKey, cacheClock);
+    }
+
+    private PikaStatsClient(String base, BooleanSupplier debugLogging, Supplier<String> apiKey, LongSupplier cacheClock) {
         this.base = base;
         this.debugLogging = debugLogging;
+        this.apiKey = apiKey;
+        this.cacheClock = cacheClock;
+    }
+
+    public boolean authenticationFailed() {
+        String key = ApiKeyCapture.normalize(apiKey.get());
+        return !key.isEmpty() && key.equals(rejectedKey);
     }
 
     public StatsView get(String username, int mode, int period, int ttlSeconds) {
@@ -64,43 +83,50 @@ public final class PikaStatsClient {
         int m = Math.max(0, Math.min(mode, MODES.length - 1));
         int p = Math.max(0, Math.min(period, PERIODS.length - 1));
         String key = username.toLowerCase(Locale.ROOT) + ':' + m + ':' + p;
-        long now = System.currentTimeMillis();
+        long now = cacheClock.getAsLong();
         Entry existing = cache.get(key);
+        String credential = ApiKeyCapture.normalize(apiKey.get());
+        if (credential.isEmpty() || credential.equals(rejectedKey)) {
+            return existing != null && existing.view != null && existing.view.status() == StatsView.Status.READY
+                ? existing.view : StatsView.error(username, StatsView.Status.ERROR,
+                    credential.isEmpty() ? "API key required" : "Invalid API key");
+        }
         long lifetime = existing != null && existing.view != null && existing.view.status() == StatsView.Status.ERROR
-            ? (rateLimited(existing.view) ? 0L : 30_000L)
+            ? (rateLimited(existing.view) || !credential.equals(existing.credential) ? 0L : 30_000L)
             : Math.max(300, ttlSeconds) * 1000L;
-        if (existing != null && existing.view != null && now - existing.fetchedAt < lifetime) {
+        if (existing != null && existing.pending == null && existing.view != null && now - existing.fetchedAt < lifetime) {
             return existing.view;
         }
-        if (existing != null && existing.pending != null) {
-            return existing.view == null || rateLimited(existing.view)
+        if (existing != null && existing.pending != null && credential.equals(existing.credential)) {
+            return existing.view == null || existing.view.status() == StatsView.Status.ERROR
                 ? StatsView.loading(username) : existing.view;
         }
-        if (now < blockedUntil || queued.get() >= 40) {
+        if (System.currentTimeMillis() < blockedUntil || queued.get() >= 40) {
             return existing == null || existing.view == null ? StatsView.loading(username) : existing.view;
         }
         if (cache.size() >= 256) cache.entrySet().removeIf(e -> e.getValue().pending == null && now - e.getValue().fetchedAt > 600_000L);
         queued.incrementAndGet();
         CompletableFuture<StatsView> future = new CompletableFuture<>();
         // Publish the pending entry before the worker can finish a fast local or cached response.
-        cache.put(key, new Entry(existing == null ? null : existing.view, now, future));
+        Entry pending = new Entry(existing == null ? null : existing.view, now, future, credential);
+        cache.put(key, pending);
         future.whenComplete((result, error) -> {
             StatsView next = error == null ? result : StatsView.error(username, StatsView.Status.ERROR, "API unavailable");
             if (next.status() == StatsView.Status.ERROR && existing != null && existing.view != null
                 && existing.view.status() == StatsView.Status.READY) next = existing.view;
-            cache.put(key, new Entry(next, System.currentTimeMillis(), null));
+            cache.replace(key, pending, new Entry(next, cacheClock.getAsLong(), null, credential));
         });
         worker.execute(() -> {
             try {
                 future.complete(System.currentTimeMillis() < blockedUntil
-                    ? StatsView.error(username, StatsView.Status.ERROR, "Rate limited") : fetch(username, m, p));
+                    ? StatsView.error(username, StatsView.Status.ERROR, "Rate limited") : fetch(username, m, p, credential));
             } catch (Throwable error) {
                 future.completeExceptionally(error);
             } finally {
                 queued.decrementAndGet();
             }
         });
-        return existing == null || existing.view == null || rateLimited(existing.view)
+        return existing == null || existing.view == null || existing.view.status() == StatsView.Status.ERROR
             ? StatsView.loading(username) : existing.view;
     }
 
@@ -119,27 +145,29 @@ public final class PikaStatsClient {
         return profile == null ? null : profile.friends;
     }
 
-    private StatsView fetch(String username, int mode, int period) {
+    private StatsView fetch(String username, int mode, int period, String credential) {
         String encoded = URLEncoder.encode(username, StandardCharsets.UTF_8);
         String profileUrl = base + encoded;
         ProfileData profileData = profiles.get(username.toLowerCase(Locale.ROOT));
         try {
             if (profileData == null || System.currentTimeMillis() - profileData.fetchedAt > 600_000L) {
-                JsonObject profile = read(profileUrl);
+                JsonObject profile = read(profileUrl, credential);
                 profileData = parseProfile(profile);
                 profiles.put(username.toLowerCase(Locale.ROOT), profileData);
             }
         } catch (ApiStatus e) {
+            if (e.code == 401 || e.code == 403) return StatsView.error(username, StatsView.Status.ERROR, "Invalid API key");
             if (e.code == 400 || e.code == 404) return StatsView.error(username, StatsView.Status.NICKED, "Nicked");
             if (e.code == 429) return StatsView.error(username, StatsView.Status.ERROR, "Rate limited");
         } catch (IOException | RuntimeException e) {
             // A profile failure does not prevent reading leaderboard statistics.
         }
         try {
-            JsonObject data = read(profileUrl + "/leaderboard?type=bedwars&interval=" + PERIODS[period] + "&mode=" + MODES[mode]);
+            JsonObject data = read(profileUrl + "/leaderboard?type=bedwars&interval=" + PERIODS[period] + "&mode=" + MODES[mode], credential);
             StatsView view = parseLeaderboard(username, profileData, data);
             return view;
         } catch (ApiStatus e) {
+            if (e.code == 401 || e.code == 403) return StatsView.error(username, StatsView.Status.ERROR, "Invalid API key");
             if (e.code == 204) return new StatsView(username, StatsView.Status.API_DISABLED,
                 profileData == null ? null : profileData.level, null, null, null, null,
                 null, null, null, null, "API disabled");
@@ -235,7 +263,7 @@ public final class PikaStatsClient {
         return data != null && data.has(key) && data.get(key).isJsonObject() ? data.getAsJsonObject(key) : null;
     }
 
-    private JsonObject read(String address) throws IOException {
+    private JsonObject read(String address, String credential) throws IOException {
         long now = System.currentTimeMillis();
         if (now < blockedUntil) throw new ApiStatus(429);
         long reservedAt = nextRequestAt.getAndUpdate(previous ->
@@ -250,13 +278,18 @@ public final class PikaStatsClient {
             }
         }
         if (System.currentTimeMillis() < blockedUntil) throw new ApiStatus(429);
+        if (credential.equals(rejectedKey)) throw new ApiStatus(401);
         HttpURLConnection connection = (HttpURLConnection) new URL(address).openConnection();
         try {
             connection.setConnectTimeout(7000);
             connection.setReadTimeout(12000);
+            connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("X-Api-Key", credential);
             connection.setRequestProperty("User-Agent", "ChuStatsu/0.1 Minecraft-1.8.9");
             int code = connection.getResponseCode();
+            if ((code == 401 || code == 403) && credential.equals(ApiKeyCapture.normalize(apiKey.get())))
+                rejectedKey = credential;
             if (code == 429) {
                 long receivedAt = System.currentTimeMillis();
                 long delay = retryAfterMillis(connection.getHeaderField("Retry-After"), receivedAt);

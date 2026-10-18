@@ -46,7 +46,7 @@
 <summary><strong>Stats, modes, and columns</strong></summary>
 
 - Choose **Overall**, **Solo**, **Doubles**, or **Quads** statistics, and a **Lifetime**, **Weekly**, **Monthly**, or **Yearly** period.
-- Reorder and hide columns separately in TAB and the HUD using OneConfig's draggable lists. Available columns are **player head**, **dynamic or fixed-width name**, **level**, **FKDR**, **WLR**, **winstreak**, **final kills**, **wins**, **beds**, **guild**, **rank**, and **ping**. TAB also offers an **HP** column.
+- Reorder and hide columns separately in TAB and the HUD using OneConfig's draggable lists. Available columns are **player head**, **dynamic or fixed-width name**, **level**, **FKDR**, **WLR**, **winstreak**, **final kills**, **wins**, **beds**, **guild**, **rank**, and **ping**. TAB also offers an **HP** column. An optional 3D head effect draws a larger hat layer over the face in both tables; it is off by default.
 - Adjust column spacing and choose whether ping includes the `ms` suffix. HP can be restricted to active games.
 
 </details>
@@ -102,4 +102,4 @@ Use Java 25 and the project-local Gradle cache:
 GRADLE_USER_HOME="$PWD/.gradle" ./gradlew build
 ```
 
-The remapped mod jar is `build/libs/chustatsu-1.1+mc1.8.9.jar`. The build runs the JUnit and local HTTP tests.
+The remapped mod jar is `build/libs/chustatsu-1.2.0+mc1.8.9.jar`. The build runs the JUnit and local HTTP tests.

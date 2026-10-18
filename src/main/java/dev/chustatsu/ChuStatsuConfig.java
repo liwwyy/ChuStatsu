@@ -18,6 +18,14 @@ public final class ChuStatsuConfig extends Config {
     @Switch(title = "Enabled", description = "Show ChuStatsu on PikaNetwork BedWars")
     public static boolean enabled = true;
 
+    @Switch(title = "Automatically fetch API key", description = "Run /apikey in a PikaNetwork lobby when a key is missing or rejected",
+        category = "API Key")
+    public static boolean automaticApiKey = true;
+
+    @Text(title = "API key", description = "Saved locally. Enter your key from /apikey here when automatic fetching is disabled. Keep it private.",
+        category = "API Key", placeholder = "pika_...")
+    public static volatile String apiKey = "";
+
     @Keybind(title = "Toggle ChuStatsu", category = "General")
     public static OneConfigKeybind toggleMod = KeybindHelper.builder()
         .name("Toggle ChuStatsu").category("ChuStatsu")
@@ -63,6 +71,10 @@ public final class ChuStatsuConfig extends Config {
 
     @Switch(title = "Text shadows", category = "General", subcategory = "Appearance")
     public static boolean textShadows = true;
+
+    @Switch(title = "3D player heads", description = "Draw a slightly larger hat layer over heads in TAB and the HUD",
+        category = "General", subcategory = "Appearance")
+    public static boolean threeDimensionalHeads = false;
 
     @Switch(title = "Separator shadows", description = "Add a subtle shadow beside table dividers",
         category = "General", subcategory = "Appearance")
@@ -127,7 +139,7 @@ public final class ChuStatsuConfig extends Config {
     @Switch(title = "HUD column dividers", category = "HUD", subcategory = "Appearance")
     public static boolean hudColumnDividers = true;
 
-    @Switch(title = "Glass background", category = "HUD", subcategory = "Appearance")
+    @Switch(title = "Frosted glass blur", description = "Blur the scene behind the HUD", category = "HUD", subcategory = "Appearance")
     public static boolean hudGlass = false;
 
     @Slider(title = "HUD background opacity", min = 0, max = 100, step = 1,
@@ -245,7 +257,7 @@ public final class ChuStatsuConfig extends Config {
     @Switch(title = "TAB column dividers", category = "Tab", subcategory = "Appearance")
     public static boolean tabColumnDividers = true;
 
-    @Switch(title = "Glass background", category = "Tab", subcategory = "Appearance")
+    @Switch(title = "Frosted glass blur", description = "Blur the scene behind TAB", category = "Tab", subcategory = "Appearance")
     public static boolean tabGlass = false;
 
     @Slider(title = "TAB background opacity", min = 0, max = 100, step = 1,

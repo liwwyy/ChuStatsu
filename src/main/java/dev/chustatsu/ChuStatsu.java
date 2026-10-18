@@ -21,7 +21,7 @@ public final class ChuStatsu implements ModInitializer {
         HudManager.register(new TableHud.TabTable(), "chustatsu");
         controller = new StatsController();
         EventManager.register(TickEvent.End.class, controller::tick);
-        EventManager.register(ChatEvent.Receive.class, event -> controller.observeChat(event.getFullyUnformattedMessage()));
+        EventManager.register(ChatEvent.Receive.class, controller::onChatReceive);
         EventManager.register(ChatEvent.Send.class, controller::onChatSend);
         LOGGER.info("ChuStatsu initialized");
     }

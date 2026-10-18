@@ -29,12 +29,14 @@ import org.lwjgl.opengl.GL11;
 
 /** Samples game state on the client thread; API work remains on the service thread. */
 public final class StatsController {
+    private static final int DEFAULT_TAB_TOP = 10;
     private static final String[] NAMETAG_STATS = {"FKDR", "Level", "WLR", "Winstreak", "Final kills", "Wins", "Beds"};
     private static final int DIVIDER_COLOR = 0x80B6C4D0;
     private static final int ROW_STRIPE = 0x11FFFFFF;
     private static final int NAME_INSET = 3;
     private final PikaStatsClient api = new PikaStatsClient();
     private final SocialTracker social = new SocialTracker();
+    private final ApiKeyCapture apiKeys = new ApiKeyCapture();
     private final DenickTracker denick = new DenickTracker(this::denickDiagnostic);
     private final OtherPartyTracker otherParties = new OtherPartyTracker();
     private final TableMotion hudMotion = new TableMotion();
@@ -48,7 +50,7 @@ public final class StatsController {
     private String matchOverview;
     private volatile String rawTabHeader = "";
     private volatile String rawTabFooter = "";
-    private boolean tabCenterMigrated;
+    private TableHud.TabTable positionedTabHandle;
     private final Map<String, TeamIdentity> trackedTeams = new HashMap<>();
     private Object teamWorld;
 
@@ -60,6 +62,13 @@ public final class StatsController {
         if (++ticks % 20 != 0) return;
         Minecraft mc = Minecraft.getInstance();
         PikaContext.SidebarState sidebar = PikaContext.sidebarState(mc);
+        boolean onPika = PikaContext.active(mc, false);
+        if (apiKeys.shouldRequest(onPika ? mc.getNetworkHandler() : null,
+            ChuStatsuConfig.enabled && ChuStatsuConfig.automaticApiKey,
+            onPika && !sidebar.waiting() && !sidebar.inGame(), ChuStatsuConfig.apiKey,
+            api.authenticationFailed(), System.currentTimeMillis())) {
+            mc.player.sendChat("/apikey");
+        }
         boolean apiAllowed = apiAllowed(mc, sidebar);
         if (pendingLookup != null && apiAllowed) {
             StatsView result = api.get(pendingLookup, ChuStatsuConfig.mode, ChuStatsuConfig.period,
@@ -284,6 +293,16 @@ public final class StatsController {
         return shouldRenderTab(mc, PikaContext.sidebarState(mc));
     }
 
+    public boolean shouldSuppressVanillaTab() {
+        Minecraft mc = Minecraft.getInstance();
+        if (!ChuStatsuConfig.enabled || !ChuStatsuConfig.tabEnabled) return false;
+        PikaContext.SidebarState sidebar = PikaContext.sidebarState(mc);
+        // Own the vanilla overlay throughout this context, including another mod's hide animation.
+        return allowed(mc, sidebar) && (!tabMotion.isHidden()
+            || visible(mc, sidebar, ChuStatsuConfig.tabAlwaysShow,
+                ChuStatsuConfig.tabShowWaiting, ChuStatsuConfig.tabShowInGame));
+    }
+
     private boolean shouldRenderTab(Minecraft mc, PikaContext.SidebarState sidebar) {
         return ChuStatsuConfig.enabled && ChuStatsuConfig.tabEnabled && mc.options != null
             && mc.options.playerListKey.isPressed() && allowed(mc, sidebar)
@@ -386,20 +405,21 @@ public final class StatsController {
         }
         int overviewHeight = ChuStatsuConfig.tabMatchOverview && inGame && matchOverview != null ? 15 : 0;
         if (handle != null) handle.size(panelWidth + 14, panelHeight + 8 + overviewHeight);
-        if (handle != null && !tabCenterMigrated) {
-            tabCenterMigrated = true;
-            if (shouldCenterNewTab(handle.getSection(), handle.getLayoutRefW())
-                || handle.getSection() == Section.TopCenter && Math.abs(handle.getRelativeX() - 85f) < 1f) {
+        if (handle != null && handle != positionedTabHandle) {
+            positionedTabHandle = handle;
+            if (shouldCenterNewTab(handle.getSection(), handle.getLayoutRefW(),
+                handle.getRelativeX(), handle.getRelativeY())) {
                 handle.setSection(Section.TopCenter);
                 handle.setRelativeX(0f);
+                handle.setRelativeY(DEFAULT_TAB_TOP);
             }
         }
         boolean centered = handle != null && handle.getSection() == Section.TopCenter
             && Math.abs(handle.getRelativeX()) < .5f;
-        int x = handle == null ? Math.max(4, ((int) window.getScaledWidth() - tableWidth) / 2)
+        int x = handle == null ? centeredTabX((int) window.getScaledWidth(), panelWidth, 1f)
             : centered ? centeredTabX((int) window.getScaledWidth(), panelWidth, handle.getEffectiveScale())
                 : Math.round(handle.getX()) + 7;
-        int y = handle == null ? 26 : Math.round(handle.getY()) + 4;
+        int y = (handle == null ? DEFAULT_TAB_TOP : Math.round(handle.getY())) + 4;
         float scale = handle == null ? 1f : handle.getEffectiveScale();
         GL11.glPushMatrix();
         GL11.glTranslatef(x - 7, y - 4, 0);
@@ -489,8 +509,16 @@ public final class StatsController {
         GL11.glPopMatrix();
     }
 
-    static boolean shouldCenterNewTab(Section section, float layoutRefWidth) {
-        return section == Section.TopLeft && layoutRefWidth <= 0f;
+    record TabPosition(float x, float y) {}
+
+    static TabPosition defaultTabPosition(float layoutWidth, float scaledWidth) {
+        return new TabPosition((layoutWidth - scaledWidth) / 2f, DEFAULT_TAB_TOP);
+    }
+
+    static boolean shouldCenterNewTab(Section section, float layoutRefWidth, float relativeX, float relativeY) {
+        // Repair only the known old startup fallback; never guess from a user's horizontal offset.
+        return section == Section.TopLeft && layoutRefWidth <= 0f
+            && Math.abs(relativeX - 8f) < .01f && Math.abs(relativeY - 26f) < .01f;
     }
 
     static int centeredTabX(int screenWidth, int panelWidth, float scale) {
@@ -832,7 +860,17 @@ public final class StatsController {
             mc.getTextureManager().bind(info.getSkinTexture());
             GL11.glColor4f(1f, 1f, 1f, 1f);
             GuiElement.drawTexture(x, y, 8f, 8f, 8, 8, 64f, 64f);
-            GuiElement.drawTexture(x, y, 40f, 8f, 8, 8, 64f, 64f);
+            if (ChuStatsuConfig.threeDimensionalHeads) {
+                GL11.glPushMatrix();
+                try {
+                    GL11.glTranslatef(-0.5f, -0.5f, 0f);
+                    GuiElement.drawTexture(x, y, 40f, 8f, 8, 8, 9, 9, 64f, 64f);
+                } finally {
+                    GL11.glPopMatrix();
+                }
+            } else {
+                GuiElement.drawTexture(x, y, 40f, 8f, 8, 8, 64f, 64f);
+            }
         } catch (RuntimeException ignored) {
             // A missing skin should not hide the rest of the table.
         }
@@ -896,6 +934,21 @@ public final class StatsController {
 
     public void observeChat(String message) {
         if (PikaContext.active(Minecraft.getInstance(), false)) social.observeChat(message);
+    }
+
+    public void onChatReceive(ChatEvent.Receive event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (PikaContext.active(mc, false)) {
+            String key = apiKeys.observe(event.getFullyUnformattedMessage(), System.currentTimeMillis());
+            if (key != null) {
+                event.cancelled = true;
+                ChuStatsuConfig.apiKey = key;
+                ChuStatsu.saveConfig();
+                mc.player.addMessage(new LiteralText("§bChuStatsu §7API key saved."));
+                return;
+            }
+        }
+        observeChat(event.getFullyUnformattedMessage());
     }
 
     public void onChatSend(ChatEvent.Send event) {

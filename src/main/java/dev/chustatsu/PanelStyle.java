@@ -3,6 +3,7 @@ package dev.chustatsu;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL12;
+import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL20;
 import org.lwjgl.opengl.GLContext;
 
@@ -29,23 +30,26 @@ final class PanelStyle {
         + "varying vec2 localPos;\n"
         + "void main(){ vec2 center=panelSize*0.5; vec2 d=abs(localPos-center)-(center-vec2(6.0));\n"
         + "float edge=length(max(d,0.0))+min(max(d.x,d.y),0.0)-6.0; if(edge>0.0)discard;\n"
-        + "vec3 blurred=vec3(0.0); for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++)\n"
-        + "blurred+=texture2D(scene,(gl_FragCoord.xy+vec2(float(i),float(j))*3.0)/screenSize).rgb;\n"
-        + "blurred/=9.0; float highlight=0.035*(1.0-localPos.y/max(1.0,panelSize.y));\n"
-        + "vec3 color=mix(blurred,vec3(0.055,0.075,0.095),0.12+0.18*tintAmount)+highlight;\n"
-        + "gl_FragColor=vec4(color,(0.38+0.22*tintAmount)*(1.0-smoothstep(-1.0,0.0,edge))); }\n";
+        + "vec3 blurred=vec3(0.0); float total=0.0;\n"
+        + "for(int i=-2;i<=2;i++) for(int j=-2;j<=2;j++){\n"
+        + "float weight=exp(-0.25*float(i*i+j*j));\n"
+        + "blurred+=weight*texture2D(scene,(gl_FragCoord.xy+vec2(float(i),float(j))*3.0)/screenSize).rgb;\n"
+        + "total+=weight; }\n"
+        + "float highlight=0.025*(1.0-localPos.y/max(1.0,panelSize.y));\n"
+        + "vec3 color=mix(blurred/total,vec3(0.025,0.035,0.05),max(0.35,tintAmount))+highlight;\n"
+        + "gl_FragColor=vec4(color,1.0-smoothstep(-1.0,0.0,edge)); }\n";
     private static int program;
     private static int sceneTexture;
     private static int textureWidth, textureHeight;
     private static boolean shaderFailed;
+    private static int sceneUniform, screenUniform, panelUniform, tintUniform;
 
     private PanelStyle() {}
 
     static void panel(int left, int top, int right, int bottom, int opacity, boolean glass) {
         if (right <= left || bottom <= top) return;
-        if (glass && !ChuStatsuConfig.lowPerformanceMode) blur(left, top, right, bottom, opacity);
+        if (glass && !ChuStatsuConfig.lowPerformanceMode && blur(left, top, right, bottom, opacity)) return;
         int alpha = clamp(opacity) * 255 / 100;
-        if (glass) alpha = Math.round(alpha * .30f);
         rounded(left, top, right, bottom, 6, (alpha << 24) | 0x101820);
     }
 
@@ -121,10 +125,12 @@ final class PanelStyle {
     private static boolean blur(int l, int t, int r, int b, int opacity) {
         if (shaderFailed || opacity <= 0 || !GLContext.getCapabilities().OpenGL20) return false;
         int oldProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM);
+        int oldTextureUnit = GL11.glGetInteger(GL13.GL_ACTIVE_TEXTURE);
         GL11.glPushAttrib(GL11.GL_ALL_ATTRIB_BITS);
         try {
             if (program == 0) initialize();
             Minecraft mc = Minecraft.getInstance();
+            GL13.glActiveTexture(GL13.GL_TEXTURE0);
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, sceneTexture);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR);
             GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
@@ -144,10 +150,10 @@ final class PanelStyle {
             GL11.glDepthMask(false);
             GL11.glDisable(GL11.GL_CULL_FACE);
             GL11.glColor4f(1f, 1f, 1f, 1f);
-            GL20.glUniform1i(GL20.glGetUniformLocation(program, "scene"), 0);
-            GL20.glUniform2f(GL20.glGetUniformLocation(program, "screenSize"), textureWidth, textureHeight);
-            GL20.glUniform2f(GL20.glGetUniformLocation(program, "panelSize"), r - l, b - t);
-            GL20.glUniform1f(GL20.glGetUniformLocation(program, "tintAmount"), clamp(opacity) / 100f);
+            GL20.glUniform1i(sceneUniform, 0);
+            GL20.glUniform2f(screenUniform, textureWidth, textureHeight);
+            GL20.glUniform2f(panelUniform, r - l, b - t);
+            GL20.glUniform1f(tintUniform, clamp(opacity) / 100f);
             GL11.glEnable(GL11.GL_BLEND);
             GL11.glBlendFunc(GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA);
             GL11.glBegin(GL11.GL_QUADS);
@@ -164,13 +170,15 @@ final class PanelStyle {
         } finally {
             GL20.glUseProgram(oldProgram);
             GL11.glPopAttrib();
+            GL13.glActiveTexture(oldTextureUnit);
         }
     }
 
     private static void initialize() {
         int vertex = compile(GL20.GL_VERTEX_SHADER, VERTEX);
-        int fragment = compile(GL20.GL_FRAGMENT_SHADER, FRAGMENT);
+        int fragment = 0;
         try {
+            fragment = compile(GL20.GL_FRAGMENT_SHADER, FRAGMENT);
             program = GL20.glCreateProgram();
             GL20.glAttachShader(program, vertex);
             GL20.glAttachShader(program, fragment);
@@ -178,9 +186,17 @@ final class PanelStyle {
             if (GL20.glGetProgrami(program, GL20.GL_LINK_STATUS) == 0)
                 throw new IllegalStateException(GL20.glGetProgramInfoLog(program, 2048));
             sceneTexture = GL11.glGenTextures();
+            sceneUniform = GL20.glGetUniformLocation(program, "scene");
+            screenUniform = GL20.glGetUniformLocation(program, "screenSize");
+            panelUniform = GL20.glGetUniformLocation(program, "panelSize");
+            tintUniform = GL20.glGetUniformLocation(program, "tintAmount");
+        } catch (RuntimeException error) {
+            if (program != 0) GL20.glDeleteProgram(program);
+            program = 0;
+            throw error;
         } finally {
             GL20.glDeleteShader(vertex);
-            GL20.glDeleteShader(fragment);
+            if (fragment != 0) GL20.glDeleteShader(fragment);
         }
     }
 

@@ -2,7 +2,6 @@ package dev.chustatsu;
 
 import kotlin.Pair;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.render.Window;
 import org.polyfrost.oneconfig.api.hud.v1.Hud;
 import org.polyfrost.oneconfig.api.hud.v1.HudManager;
 import org.polyfrost.oneconfig.api.hud.v1.TextHud;
@@ -133,8 +132,10 @@ public abstract class TableHud extends TextHud {
 
         @Override
         public Pair<Float, Float> defaultPosition() {
-            Minecraft mc = Minecraft.getInstance();
-            return new Pair<>((float) Math.max(8, (new Window(mc).getScaledWidth() - getStaticW()) / 2f), 26f);
+            // OneConfig converts these coordinates into an anchor using its own layout size.
+            // Minecraft's scaled window can have a different width while the profile loads.
+            var position = StatsController.defaultTabPosition(HudManager.guiScreenWidth, getScaledWidth());
+            return new Pair<>(position.x(), position.y());
         }
 
         @Override
