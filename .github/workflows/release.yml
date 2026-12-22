@@ -3,16 +3,19 @@ name: Build and release
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-release:
+  build:
     runs-on: ubuntu-latest
     env:
       GRADLE_USER_HOME: ${{ github.workspace }}/.gradle
+    outputs:
+      version: ${{ steps.jar.outputs.version }}
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -31,23 +34,50 @@ jobs:
       - name: Build and test
         run: ./gradlew build
 
-      - name: Release new version
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Find the mod jar
+        id: jar
         run: |
           version="$(sed -n 's/^mod_version=//p' gradle.properties)"
           test -n "$version"
-          tag="v${version}"
           jar="build/libs/chustatsu-${version}+mc1.8.9.jar"
           test -f "$jar"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "path=$jar" >> "$GITHUB_OUTPUT"
 
+      - name: Upload the mod jar
+        uses: actions/upload-artifact@v7
+        with:
+          name: chustatsu-jar
+          path: ${{ steps.jar.outputs.path }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release
+    steps:
+      - name: Download the mod jar
+        uses: actions/download-artifact@v8
+        with:
+          name: chustatsu-jar
+          path: dist
+
+      - name: Release new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          tag="v${VERSION}"
           if gh release view "$tag" >/dev/null 2>&1; then
-            echo "Release $tag already exists; build passed. Bump mod_version for a new release."
+            echo "::notice::Release $tag already exists. Bump mod_version in gradle.properties for a new release."
             exit 0
           fi
-
-          gh release create "$tag" "$jar" \
+          gh release create "$tag" dist/*.jar \
             --target "$GITHUB_SHA" \
             --title "ChuStatsu $tag" \
             --generate-notes
