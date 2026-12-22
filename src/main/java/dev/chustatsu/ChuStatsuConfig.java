@@ -103,7 +103,7 @@ public final class ChuStatsuConfig extends Config {
     @Accordion(title = "Font", category = "General", subcategory = "Appearance")
     public static final class FontOptions {
         @Dropdown(title = "Typeface", options = {"Minecraft", "Poppins", "Custom TTF"})
-        public static int fontMode = 0;
+        public static int fontMode = 1;
 
         @Text(title = "Custom TTF filename")
         public static String customFont = "custom.ttf";

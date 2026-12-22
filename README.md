@@ -64,7 +64,7 @@
 <details>
 <summary><strong>Appearance and animation</strong></summary>
 
-- Customize TAB and HUD backgrounds independently, including opacity, rounded glass styling, alternating rows, and dividers. Choose Minecraft, Poppins, or a custom TTF font, with separate text and divider shadow settings.
+- Customize TAB and HUD backgrounds independently, including opacity, rounded glass styling, alternating rows, and dividers. Tables use the bundled Poppins font by default; Minecraft's font or a custom TTF can be chosen instead, with separate text and divider shadow settings.
 - Set show and hide effects to **None**, **Slide**, **Zoom**, **Bounce**, or **Pop**. Player arrivals, departures, and table resizing have their own animation options and durations.
 - Enable low performance mode to turn off animations and glass backgrounds.
 

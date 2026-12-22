@@ -9,6 +9,7 @@ import java.awt.image.BufferedImage;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -25,12 +26,22 @@ final class FontText {
     private static final float SCALE = .4f;
     private static final float FONT_SIZE = 24f;
     private static final int MAX_ENTRIES = 256;
+    private static final int MAX_WIDTHS = 2_048;
     private static final long MAX_PIXELS = 4_000_000;
     private static final int[] COLORS = {
         0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
         0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF
     };
     private static final Map<String, Entry> CACHE = new LinkedHashMap<>(32, .75f, true);
+    private static final Map<String, Integer> WIDTHS = new HashMap<>();
+    /** Draws symbols such as the HP heart that the selected typeface does not contain. */
+    private static final Font[] FALLBACK = new Font[4];
+    private static final Graphics2D MEASURE =
+        new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+    static {
+        for (int style = 0; style < FALLBACK.length; style++)
+            FALLBACK[style] = new Font(Font.DIALOG, style, (int) FONT_SIZE);
+    }
     private static Font[] fonts;
     private static String selection = "";
     private static boolean clearOnDraw;
@@ -49,10 +60,13 @@ final class FontText {
         ensure();
         if (fonts == null) return Minecraft.getInstance().textRenderer.getWidth(text);
         if (text == null || text.isEmpty()) return 0;
-        BufferedImage scratch = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = scratch.createGraphics();
-        try { return Math.round(measure(g, text) * SCALE); }
-        finally { g.dispose(); }
+        // Tables measure every cell each frame, so remember the results.
+        Integer known = WIDTHS.get(text);
+        if (known != null) return known;
+        if (WIDTHS.size() >= MAX_WIDTHS) WIDTHS.clear();
+        int width = Math.round(measure(MEASURE, text) * SCALE);
+        WIDTHS.put(text, width);
+        return width;
     }
 
     static void draw(String text, float x, float y) {
@@ -134,6 +148,7 @@ final class FontText {
         if (next.equals(selection)) return;
         selection = next;
         clearOnDraw = true;
+        WIDTHS.clear();
         fonts = null;
         if (ChuStatsuConfig.FontOptions.fontMode == 0) return;
         try {
@@ -173,6 +188,10 @@ final class FontText {
         pixels = 0;
     }
 
+    private static Font fontFor(int style, char ch) {
+        return fonts[style].canDisplay(ch) ? fonts[style] : FALLBACK[style];
+    }
+
     private static int measure(Graphics2D g, String text) {
         int width = 0, style = 0;
         for (int i = 0; i < text.length(); i++) {
@@ -184,23 +203,18 @@ final class FontText {
                 else if (code == 'r' || "0123456789abcdef".indexOf(code) >= 0) style = 0;
                 continue;
             }
-            width += Math.max(1, g.getFontMetrics(fonts[style]).charWidth(ch));
+            width += Math.max(1, g.getFontMetrics(fontFor(style, ch)).charWidth(ch));
         }
         return width;
     }
 
     private static BufferedImage raster(String text) {
-        BufferedImage scratch = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D probe = scratch.createGraphics();
-        int width, height, ascent;
-        try {
-            FontMetrics metrics = probe.getFontMetrics(fonts[0]);
-            width = Math.max(1, measure(probe, text) + 4);
-            int capTop = fonts[0].createGlyphVector(probe.getFontRenderContext(), "H")
-                .getPixelBounds(null, 0, 0).y;
-            ascent = 1 - capTop;
-            height = Math.max(1, ascent + metrics.getDescent() + 4);
-        } finally { probe.dispose(); }
+        FontMetrics metrics = MEASURE.getFontMetrics(fonts[0]);
+        int width = Math.max(1, measure(MEASURE, text) + 4);
+        int capTop = fonts[0].createGlyphVector(MEASURE.getFontRenderContext(), "H")
+            .getPixelBounds(null, 0, 0).y;
+        int ascent = 1 - capTop;
+        int height = Math.max(1, ascent + metrics.getDescent() + 4);
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
         try {
@@ -226,7 +240,7 @@ final class FontText {
                 }
                 continue;
             }
-            Font font = fonts[style];
+            Font font = fontFor(style, ch);
             g.setFont(font);
             g.setColor(shadow ? new Color(0, 0, 0, 130) : new Color(color));
             g.drawString(String.valueOf(ch), cursor + offset, baseline);
