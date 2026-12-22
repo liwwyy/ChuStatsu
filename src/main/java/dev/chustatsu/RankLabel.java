@@ -12,34 +12,16 @@ final class RankLabel {
         return at >= 0 && formatted.substring(0, at).toLowerCase(Locale.ROOT).contains("§l");
     }
 
-    static String besideName(String formatted, String username, String apiRank) {
-        String prefix = "";
-        if (formatted != null && username != null) {
-            int at = formatted.toLowerCase(Locale.ROOT).lastIndexOf(username.toLowerCase(Locale.ROOT));
-            if (at >= 0) prefix = formatted.substring(0, at);
-        }
+    /** Returns the colored bold prefix before the name, or an empty string. */
+    static String besideName(String formatted, String username) {
+        if (formatted == null || username == null) return "";
+        int at = formatted.toLowerCase(Locale.ROOT).lastIndexOf(username.toLowerCase(Locale.ROOT));
+        if (at < 0) return "";
+        String prefix = formatted.substring(0, at);
         int bold = prefix.lastIndexOf("§l");
         if (bold < 0) bold = prefix.lastIndexOf("§L");
-        String serverRank = bold < 0 ? "" : clean(prefix.substring(bold + 2));
-        String rank = serverRank;
-        if (rank.isBlank()) return "";
-        String color = bold >= 0 ? colorBefore(prefix, bold) : "§f";
-        return " §7" + color + rank;
-    }
-
-    private static String clean(String value) {
-        return value == null ? "" : value.replaceAll("(?i)§[0-9A-FK-OR]", "")
-            .replace('[', ' ').replace(']', ' ').trim();
-    }
-
-    private static String colorBefore(String text, int limit) {
-        String color = "§f";
-        for (int i = 0; i + 1 < limit; i++) {
-            if (text.charAt(i) == '§') {
-                char code = Character.toLowerCase(text.charAt(++i));
-                if ("0123456789abcdef".indexOf(code) >= 0) color = "§" + code;
-            }
-        }
-        return color;
+        if (bold < 0) return "";
+        String rank = FormatCodes.strip(prefix.substring(bold + 2)).replace('[', ' ').replace(']', ' ').trim();
+        return rank.isBlank() ? "" : "§7" + FormatCodes.colorAt(prefix, bold) + rank;
     }
 }

@@ -28,6 +28,8 @@ import java.util.function.LongSupplier;
 import dev.chustatsu.ApiKeyCapture;
 import dev.chustatsu.ChuStatsu;
 import dev.chustatsu.ChuStatsuConfig;
+import dev.chustatsu.PlayerNames;
+import net.fabricmc.loader.api.FabricLoader;
 
 /** Bounded, asynchronous reader for the public PikaNetwork profile API. */
 public final class PikaStatsClient {
@@ -45,6 +47,7 @@ public final class PikaStatsClient {
     private final BooleanSupplier debugLogging;
     private final Supplier<String> apiKey;
     private final LongSupplier cacheClock;
+    private final String userAgent;
     private volatile String rejectedKey;
     private final Map<String, ProfileData> profiles = new ConcurrentHashMap<>();
     private final AtomicInteger queued = new AtomicInteger();
@@ -54,21 +57,28 @@ public final class PikaStatsClient {
     private record Entry(StatsView view, long fetchedAt, CompletableFuture<StatsView> pending, String credential) {}
     private record ProfileData(Integer level, String guild, String rank, Set<String> friends, long fetchedAt) {}
 
-    public PikaStatsClient() { this(BASE, () -> ChuStatsuConfig.debugMode, () -> ChuStatsuConfig.apiKey, System::currentTimeMillis); }
+    public PikaStatsClient() { this(BASE, () -> ChuStatsuConfig.debugMode, () -> ChuStatsuConfig.apiKey, System::currentTimeMillis, modVersion()); }
 
     PikaStatsClient(String base) { this(base, () -> "local-test-key"); }
 
     PikaStatsClient(String base, Supplier<String> apiKey) { this(base, apiKey, System::currentTimeMillis); }
 
     PikaStatsClient(String base, Supplier<String> apiKey, LongSupplier cacheClock) {
-        this(base, () -> false, apiKey, cacheClock);
+        this(base, () -> false, apiKey, cacheClock, "test");
     }
 
-    private PikaStatsClient(String base, BooleanSupplier debugLogging, Supplier<String> apiKey, LongSupplier cacheClock) {
+    private PikaStatsClient(String base, BooleanSupplier debugLogging, Supplier<String> apiKey,
+                            LongSupplier cacheClock, String version) {
         this.base = base;
         this.debugLogging = debugLogging;
         this.apiKey = apiKey;
         this.cacheClock = cacheClock;
+        this.userAgent = "ChuStatsu/" + version + " Minecraft-1.8.9";
+    }
+
+    private static String modVersion() {
+        return FabricLoader.getInstance().getModContainer("chustatsu")
+            .map(mod -> mod.getMetadata().getVersion().getFriendlyString()).orElse("dev");
     }
 
     public boolean authenticationFailed() {
@@ -76,8 +86,13 @@ public final class PikaStatsClient {
         return !key.isEmpty() && key.equals(rejectedKey);
     }
 
+    /** Allows a key the player entered again to be tried after an earlier rejection. */
+    public void retryKey() {
+        rejectedKey = null;
+    }
+
     public StatsView get(String username, int mode, int period, int ttlSeconds) {
-        if (username == null || !username.matches("[A-Za-z0-9_]{3,16}")) {
+        if (!PlayerNames.valid(username)) {
             return StatsView.error(String.valueOf(username), StatsView.Status.ERROR, "Invalid name");
         }
         int m = Math.max(0, Math.min(mode, MODES.length - 1));
@@ -92,7 +107,7 @@ public final class PikaStatsClient {
                     credential.isEmpty() ? "API key required" : "Invalid API key");
         }
         long lifetime = existing != null && existing.view != null && existing.view.status() == StatsView.Status.ERROR
-            ? (rateLimited(existing.view) || !credential.equals(existing.credential) ? 0L : 30_000L)
+            ? (existing.view.rateLimited() || !credential.equals(existing.credential) ? 0L : 30_000L)
             : Math.max(300, ttlSeconds) * 1000L;
         if (existing != null && existing.pending == null && existing.view != null && now - existing.fetchedAt < lifetime) {
             return existing.view;
@@ -130,11 +145,6 @@ public final class PikaStatsClient {
             ? StatsView.loading(username) : existing.view;
     }
 
-    private static boolean rateLimited(StatsView view) {
-        return view.status() == StatsView.Status.ERROR
-            && "Rate limited".equalsIgnoreCase(view.message());
-    }
-
     public void close() {
         worker.shutdownNow();
     }
@@ -153,6 +163,8 @@ public final class PikaStatsClient {
             if (profileData == null || System.currentTimeMillis() - profileData.fetchedAt > 600_000L) {
                 JsonObject profile = read(profileUrl, credential);
                 profileData = parseProfile(profile);
+                if (profiles.size() >= 256) profiles.values().removeIf(old ->
+                    System.currentTimeMillis() - old.fetchedAt > 600_000L);
                 profiles.put(username.toLowerCase(Locale.ROOT), profileData);
             }
         } catch (ApiStatus e) {
@@ -164,8 +176,7 @@ public final class PikaStatsClient {
         }
         try {
             JsonObject data = read(profileUrl + "/leaderboard?type=bedwars&interval=" + PERIODS[period] + "&mode=" + MODES[mode], credential);
-            StatsView view = parseLeaderboard(username, profileData, data);
-            return view;
+            return parseLeaderboard(username, profileData, data);
         } catch (ApiStatus e) {
             if (e.code == 401 || e.code == 403) return StatsView.error(username, StatsView.Status.ERROR, "Invalid API key");
             if (e.code == 204) return new StatsView(username, StatsView.Status.API_DISABLED,
@@ -211,7 +222,7 @@ public final class PikaStatsClient {
             for (JsonElement item : friendEntries) {
                 if (!item.isJsonObject()) continue;
                 String name = string(item.getAsJsonObject().get("username"));
-                if (name.matches("[A-Za-z0-9_]{3,16}")) friends.add(name.toLowerCase(Locale.ROOT));
+                if (PlayerNames.valid(name)) friends.add(name.toLowerCase(Locale.ROOT));
             }
         }
         String rank = null;
@@ -286,7 +297,7 @@ public final class PikaStatsClient {
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("X-Api-Key", credential);
-            connection.setRequestProperty("User-Agent", "ChuStatsu/0.1 Minecraft-1.8.9");
+            connection.setRequestProperty("User-Agent", userAgent);
             int code = connection.getResponseCode();
             if ((code == 401 || code == 403) && credential.equals(ApiKeyCapture.normalize(apiKey.get())))
                 rejectedKey = credential;

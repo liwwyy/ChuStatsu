@@ -22,7 +22,7 @@ public final class SocialTracker {
 
     public void observeChat(String raw) {
         if (raw == null) return;
-        String text = raw.replaceAll("(?i)§[0-9a-fk-or]", "").trim();
+        String text = FormatCodes.strip(raw).trim();
         if (text.matches("(?i)^Party\\s*▏\\s*.*disbanded.*" ) || text.matches("(?i)^Party\\s*▏\\s*You (?:have )?(?:left|been kicked).*")) {
             party.clear(); inParty = false; capture = false; return;
         }
@@ -68,7 +68,7 @@ public final class SocialTracker {
     }
 
     public void updateLocalName(String username) {
-        if (username == null || !username.matches("[A-Za-z0-9_]{3,16}")) return;
+        if (!PlayerNames.valid(username)) return;
         if (username.equalsIgnoreCase(localName)) return;
         localName = username;
         party.clear(); inParty = false; capture = false;

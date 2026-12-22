@@ -1,5 +1,7 @@
 package dev.chustatsu.stats;
 
+import java.util.Locale;
+
 /** Immutable display result. Null numbers mean that the API supplied no value. */
 public record StatsView(String username, Status status, Integer level, Integer wins,
                         Integer losses, Integer finalKills, Integer finalDeaths,
@@ -17,14 +19,18 @@ public record StatsView(String username, Status status, Integer level, Integer w
             null, null, null, null, message);
     }
 
+    public boolean rateLimited() {
+        return status == Status.ERROR && "Rate limited".equalsIgnoreCase(message);
+    }
+
     public String fkdr() {
         if (finalKills == null) return "-";
-        return String.format(java.util.Locale.ROOT, "%.2f", finalKills / (double) Math.max(1, finalDeaths == null ? 0 : finalDeaths));
+        return String.format(Locale.ROOT, "%.2f", quotient(finalKills, finalDeaths));
     }
 
     public String wlr() {
         if (wins == null) return "-";
-        return String.format(java.util.Locale.ROOT, "%.2f", wins / (double) Math.max(1, losses == null ? 0 : losses));
+        return String.format(Locale.ROOT, "%.2f", quotient(wins, losses));
     }
 
     public String value(String column) {
@@ -56,10 +62,14 @@ public record StatsView(String username, Status status, Integer level, Integer w
         return colors[Math.max(0, Math.min(colors.length - 1, level / 10))];
     }
 
+    private static double quotient(int numerator, Integer denominator) {
+        return numerator / (double) Math.max(1, denominator == null ? 0 : denominator);
+    }
+
     private static String ratio(Integer numerator, Integer denominator, double[] bands) {
         if (numerator == null) return "§8?";
-        double value = numerator / (double) Math.max(1, denominator == null ? 0 : denominator);
-        return grade(value, bands) + String.format(java.util.Locale.ROOT, "%.2f", value);
+        double value = quotient(numerator, denominator);
+        return grade(value, bands) + String.format(Locale.ROOT, "%.2f", value);
     }
 
     private static String graded(Integer number, double[] bands) {
@@ -80,8 +90,8 @@ public record StatsView(String username, Status status, Integer level, Integer w
     public Double sortValue(int index) {
         if (status != Status.READY) return null;
         return switch (index) {
-            case 0 -> finalKills == null ? null : finalKills / (double) Math.max(1, finalDeaths == null ? 0 : finalDeaths);
-            case 1 -> wins == null ? null : wins / (double) Math.max(1, losses == null ? 0 : losses);
+            case 0 -> finalKills == null ? null : quotient(finalKills, finalDeaths);
+            case 1 -> wins == null ? null : quotient(wins, losses);
             case 2 -> bestWinstreak == null ? null : bestWinstreak.doubleValue();
             case 3 -> finalKills == null ? null : finalKills.doubleValue();
             case 4 -> wins == null ? null : wins.doubleValue();

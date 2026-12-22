@@ -39,9 +39,9 @@ public abstract class TableHud extends TextHud {
         int[] widths = new int[columns.size()];
         for (int i = 0; i < columns.size(); i++) {
             String column = columns.get(i);
-            int width = plain(ColumnLayout.header(column)).length();
+            int width = FormatCodes.strip(ColumnLayout.header(column)).length();
             for (StatsView example : examples)
-                width = Math.max(width, plain(sample(column, example)).length());
+                width = Math.max(width, FormatCodes.strip(sample(column, example)).length());
             widths[i] = width + 2;
         }
         StringBuilder result = new StringBuilder();
@@ -70,11 +70,7 @@ public abstract class TableHud extends TextHud {
 
     private static void appendCell(StringBuilder result, String value, int width) {
         result.append(value);
-        result.append(" ".repeat(Math.max(0, width - plain(value).length())));
-    }
-
-    private static String plain(String value) {
-        return value.replaceAll("(?i)§[0-9a-fk-or]", "");
+        result.append(" ".repeat(Math.max(0, width - FormatCodes.strip(value).length())));
     }
 
     @Override
@@ -117,7 +113,6 @@ public abstract class TableHud extends TextHud {
 
         @Override
         public Pair<Float, Float> defaultPosition() {
-            Minecraft mc = Minecraft.getInstance();
             return new Pair<>(8f, 8f);
         }
 

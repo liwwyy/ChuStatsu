@@ -55,6 +55,15 @@ public class ApiKeyCaptureTest {
     }
 
     @Test
+    public void setApiKeyAcceptsOnlyAWholeKey() {
+        assertEquals(KEY, ApiKeyCapture.parseManual("  " + KEY + " "));
+        assertNull(ApiKeyCapture.parseManual(""));
+        assertNull(ApiKeyCapture.parseManual("pika_"));
+        assertNull(ApiKeyCapture.parseManual("my key " + KEY));
+        assertNull(ApiKeyCapture.parseManual("something_else"));
+    }
+
+    @Test
     public void trimsManualKeysAndRejectsHeaderInjection() {
         assertEquals(KEY, ApiKeyCapture.normalize(" " + KEY + " "));
         assertEquals("", ApiKeyCapture.normalize(KEY + "\r\nOther: value"));

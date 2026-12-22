@@ -1,5 +1,6 @@
 package dev.chustatsu;
 
+import java.util.Arrays;
 import org.polyfrost.oneconfig.api.config.v1.Config;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Switch;
 import org.polyfrost.oneconfig.api.config.v1.annotations.Dropdown;
@@ -22,7 +23,7 @@ public final class ChuStatsuConfig extends Config {
         category = "API Key")
     public static boolean automaticApiKey = true;
 
-    @Text(title = "API key", description = "Saved locally. Enter your key from /apikey here when automatic fetching is disabled. Keep it private.",
+    @Text(title = "API key", description = "Saved locally. Enter your key from /apikey here or with /setapikey when automatic fetching is disabled. Keep it private.",
         category = "API Key", placeholder = "pika_...")
     public static volatile String apiKey = "";
 
@@ -336,8 +337,8 @@ public final class ChuStatsuConfig extends Config {
         FontText.reload();
     }
 
-    @Switch(title = "Show denicked name", category = "Denick")
-    public static boolean showDenickedName = false;
+    @Switch(title = "Show denicked name", description = "Show the real name beside a resolved nick", category = "Denick")
+    public static boolean showDenickedName = true;
 
     @Switch(title = "Highlight party", description = "Mark party members in TAB and the HUD", category = "Party")
     public static boolean highlightParty = true;
@@ -357,10 +358,10 @@ public final class ChuStatsuConfig extends Config {
     @Slider(title = "Arrival window (ms)", min = 50, max = 2000, step = 50, category = "Party")
     public static int otherPartyWindowMs = 350;
 
-    @Switch(title = "Denick", description = "Track unambiguous scoreboard team name replacements", category = "Denick")
+    @Switch(title = "Denick", description = "Show real statistics for nicked players when their name can be found", category = "Denick")
     public static boolean denickEnabled = false;
 
-    @Switch(title = "Waiting room only", description = "Only attempt denicking during the pre-game waiting room",
+    @Switch(title = "Waiting room only", description = "Only trust team changes seen while joining or in the waiting room",
         category = "Denick")
     public static boolean denickWaitingOnly = true;
 
@@ -407,12 +408,12 @@ public final class ChuStatsuConfig extends Config {
     }
 
     static boolean migrateNameColumns() {
-        boolean old = java.util.Arrays.asList(tabColumns).contains("Name")
-            || java.util.Arrays.asList(hudColumns).contains("Name");
+        boolean old = Arrays.asList(tabColumns).contains("Name")
+            || Arrays.asList(hudColumns).contains("Name");
         if (!old) return false;
-        tabColumns = java.util.Arrays.stream(tabColumns)
+        tabColumns = Arrays.stream(tabColumns)
             .map(name -> name.equals("Name") ? "Dynamic name box" : name).toArray(String[]::new);
-        hudColumns = java.util.Arrays.stream(hudColumns)
+        hudColumns = Arrays.stream(hudColumns)
             .map(name -> name.equals("Name") ? "Dynamic name box" : name).toArray(String[]::new);
         if (columnSpacing == 0) columnSpacing = 6;
         return true;

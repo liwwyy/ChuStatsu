@@ -13,7 +13,7 @@ public final class MatchOverview {
 
     public static String parse(String raw) {
         if (raw == null) return null;
-        String plain = raw.replaceAll("(?i)§[0-9a-fk-or]", "").replace('\u00a0', ' ');
+        String plain = FormatCodes.strip(raw).replace('\u00a0', ' ');
         Integer beds = value(BEDS, plain);
         Integer kills = value(KILLS, plain);
         Integer finals = value(FINALS, plain);

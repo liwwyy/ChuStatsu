@@ -24,22 +24,19 @@ public final class PikaContext {
             || host.equals("pika.host") || host.endsWith(".pika.host");
     }
 
-    public static boolean active(Minecraft mc, boolean bedWarsOnly) {
-        return active(mc, bedWarsOnly, true);
+    /** Unlike {@link #onPika}, this also holds while the player is still loading in. */
+    static boolean onPikaServer(Minecraft mc) {
+        return mc != null && mc.getCurrentServerEntry() != null && isPikaAddress(mc.getCurrentServerEntry().ip);
     }
 
-    public static boolean active(Minecraft mc, boolean bedWarsOnly, boolean onlyOnPika) {
-        return active(mc, bedWarsOnly, onlyOnPika, null);
+    static boolean onPika(Minecraft mc) {
+        return active(mc, false, true, NO_SIDEBAR);
     }
 
     static boolean active(Minecraft mc, boolean bedWarsOnly, boolean onlyOnPika, SidebarState sidebar) {
         if (mc == null || mc.world == null || mc.player == null || mc.isSingleplayer()) return false;
-        if (onlyOnPika && (mc.getCurrentServerEntry() == null || !isPikaAddress(mc.getCurrentServerEntry().ip))) return false;
-        return !bedWarsOnly || (sidebar == null ? hasBedWarsSidebar(mc) : sidebar.bedWars());
-    }
-
-    public static boolean hasBedWarsSidebar(Minecraft mc) {
-        return sidebarState(mc).bedWars();
+        if (onlyOnPika && !onPikaServer(mc)) return false;
+        return !bedWarsOnly || sidebar.bedWars();
     }
 
     public static boolean inWaitingRoom(Minecraft mc) {

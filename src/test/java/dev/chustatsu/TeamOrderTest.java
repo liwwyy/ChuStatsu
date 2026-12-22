@@ -1,5 +1,6 @@
 package dev.chustatsu;
 
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import dev.chustatsu.stats.StatsView;
 import java.util.List;
@@ -26,14 +27,14 @@ public final class TeamOrderTest {
         StatsView nicked = StatsView.error("Alice", StatsView.Status.NICKED, "Nicked");
         StatsView privatePlayer = new StatsView("Bob", StatsView.Status.API_DISABLED,
             42, null, null, null, null, null, null, null, null, "Private");
-        org.junit.Assert.assertArrayEquals(new int[] {2, 4}, StatsController.statusSpan(columns, nicked));
-        org.junit.Assert.assertArrayEquals(new int[] {3, 4}, StatsController.statusSpan(columns, privatePlayer));
+        assertArrayEquals(new int[] {2, 4}, ColumnLayout.statusSpan(columns, nicked));
+        assertArrayEquals(new int[] {3, 4}, ColumnLayout.statusSpan(columns, privatePlayer));
         StatsView rateLimited = StatsView.error("Carol", StatsView.Status.ERROR, "Rate limited");
-        org.junit.Assert.assertArrayEquals(new int[] {2, 4}, StatsController.statusSpan(columns, rateLimited));
-        org.junit.Assert.assertArrayEquals(new int[] {2, 5}, StatsController.statusSpan(
+        assertArrayEquals(new int[] {2, 4}, ColumnLayout.statusSpan(columns, rateLimited));
+        assertArrayEquals(new int[] {2, 5}, ColumnLayout.statusSpan(
             List.of("Head", "Dynamic name box", "Level", "Ping", "FKDR", "WLR"), rateLimited));
         StatsView serverError = StatsView.error("Dave", StatsView.Status.ERROR, "API HTTP 500");
-        org.junit.Assert.assertArrayEquals(new int[] {2, 5}, StatsController.statusSpan(
+        assertArrayEquals(new int[] {2, 5}, ColumnLayout.statusSpan(
             List.of("Head", "Dynamic name box", "Level", "Ping", "FKDR", "WLR"), serverError));
     }
 }

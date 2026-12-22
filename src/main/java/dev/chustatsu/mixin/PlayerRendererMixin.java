@@ -1,6 +1,8 @@
 package dev.chustatsu.mixin;
 
 import dev.chustatsu.ChuStatsu;
+import dev.chustatsu.ChuStatsuConfig;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.living.player.ClientPlayerEntity;
 import net.minecraft.client.render.entity.PlayerRenderer;
 import org.spongepowered.asm.mixin.Mixin;
@@ -20,11 +22,11 @@ public abstract class PlayerRendererMixin {
         at = @At("TAIL"))
     private void chustatsu$aboveNametag(ClientPlayerEntity player, double x, double y, double z,
                                          String original, float scale, double distanceSquared, CallbackInfo ci) {
-        if (dev.chustatsu.ChuStatsuConfig.nametagDisplayMode != 0) return;
+        if (ChuStatsuConfig.nametagDisplayMode != 0) return;
         String value = ChuStatsu.controller().nametagValue(player.getName());
         if (value == null) return;
         boolean belowName = distanceSquared < 100 && player.getScoreboard().getDisplayObjective(2) != null;
-        double line = net.minecraft.client.Minecraft.getInstance().textRenderer.fontHeight * 1.15 * scale;
+        double line = Minecraft.getInstance().textRenderer.fontHeight * 1.15 * scale;
         ((EntityRendererLabelInvoker) this).chustatsu$drawLabel(player, value,
             x, y + line * (belowName ? 2 : 1), z, player.isSneaking() ? 32 : 64);
     }

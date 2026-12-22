@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import org.junit.Test;
 
 public final class DenickTrackerTest {
@@ -76,5 +77,92 @@ public final class DenickTrackerTest {
         tracker.onTeam("waiting", 3, List.of("NormalUser"), 1120, true);
         tracker.onTeam("waiting", 3, List.of("Disguise"), 1130, true);
         assertEquals("RealPlayer", tracker.resolve("Disguise"));
+    }
+
+    private static void swap(DenickTracker tracker, String original, String nick, long at, DenickTracker.Phase phase) {
+        tracker.onTeam("waiting", 4, List.of(original), at, phase);
+        tracker.onTeam("waiting", 3, List.of(nick), at + 10, phase);
+    }
+
+    @Test
+    public void holdsSwapsSeenBeforeTheSidebarLoads() {
+        DenickTracker tracker = new DenickTracker();
+        swap(tracker, "RealPlayer", "Disguise", 1000, DenickTracker.Phase.UNKNOWN);
+        assertEquals("Disguise", tracker.resolve("Disguise"));
+        tracker.update(DenickTracker.Phase.ALLOWED, 2000);
+        assertEquals("RealPlayer", tracker.resolve("Disguise"));
+    }
+
+    @Test
+    public void dropsHeldSwapsFromAnotherPlace() {
+        DenickTracker tracker = new DenickTracker();
+        swap(tracker, "LobbyOne", "LobbyTwo", 1000, DenickTracker.Phase.UNKNOWN);
+        tracker.update(DenickTracker.Phase.UNKNOWN, 6100);
+        tracker.update(DenickTracker.Phase.ALLOWED, 6200);
+        assertEquals("LobbyTwo", tracker.resolve("LobbyTwo"));
+        swap(tracker, "LobbyThree", "LobbyFour", 7000, DenickTracker.Phase.UNKNOWN);
+        tracker.onTeam("waiting", 1, List.of(), 7100, DenickTracker.Phase.UNKNOWN);
+        tracker.update(DenickTracker.Phase.ALLOWED, 7200);
+        assertEquals("LobbyFour", tracker.resolve("LobbyFour"));
+    }
+
+    @Test
+    public void quitMessageBeforeOrAfterThePacketsRejectsASwap() {
+        DenickTracker tracker = new DenickTracker();
+        tracker.onChat("§bBedWars §8► §fLeaver §7has quit! (3/16)", 990);
+        swap(tracker, "Leaver", "Joiner", 1000, DenickTracker.Phase.ALLOWED);
+        assertEquals("Joiner", tracker.resolve("Joiner"));
+        swap(tracker, "Joiner", "Another", 5000, DenickTracker.Phase.ALLOWED);
+        assertEquals("Joiner", tracker.resolve("Another"));
+        tracker.onChat("BedWars ► Joiner has quit! (3/16)", 5050);
+        assertEquals("Another", tracker.resolve("Another"));
+    }
+
+    @Test
+    public void movingBetweenTeamsDoesNotLeaveAStaleMember() {
+        DenickTracker tracker = new DenickTracker();
+        tracker.onTeam("lobby", 0, List.of("RealPlayer"), 900, true);
+        tracker.onTeam("waiting", 0, List.of("RealPlayer"), 1000, true);
+        swap(tracker, "RealPlayer", "Disguise", 1100, DenickTracker.Phase.ALLOWED);
+        assertEquals("RealPlayer", tracker.resolve("Disguise"));
+    }
+
+    @Test
+    public void nameDerivedUuidIdentifiesTheRealPlayerInEitherOrder() {
+        UUID real = DenickTracker.offlineId("RealPlayer");
+        DenickTracker tracker = new DenickTracker();
+        tracker.onProfile(real, "RealPlayer", 1000);
+        tracker.onProfile(real, "Disguise", 500_000);
+        assertEquals("RealPlayer", tracker.resolve("disguise"));
+        assertTrue(tracker.certain("Disguise"));
+
+        tracker.reset();
+        tracker.onProfile(real, "Disguise", 1000);
+        assertEquals("Disguise", tracker.resolve("Disguise"));
+        tracker.onProfile(real, "RealPlayer", 500_000);
+        assertEquals("RealPlayer", tracker.resolve("Disguise"));
+        assertEquals("RealPlayer", tracker.resolve("RealPlayer"));
+
+        // The name can also be known from an entry that had an unrelated UUID.
+        tracker.reset();
+        tracker.onProfile(UUID.randomUUID(), "RealPlayer", 1000);
+        tracker.onProfile(real, "Disguise", 2000);
+        assertEquals("RealPlayer", tracker.resolve("Disguise"));
+    }
+
+    @Test
+    public void randomUuidIsTrustedOnlyForAnImmediateRename() {
+        UUID id = UUID.randomUUID();
+        DenickTracker tracker = new DenickTracker();
+        tracker.onProfile(id, "RealPlayer", 1000);
+        tracker.onProfile(id, "Disguise", 2000);
+        assertEquals("RealPlayer", tracker.resolve("Disguise"));
+        tracker.onProfile(id, "RealPlayer", 3000);
+        assertEquals("RealPlayer", tracker.resolve("RealPlayer"));
+
+        tracker.reset();
+        tracker.onProfile(id, "Disguise", 1000);
+        tracker.onProfile(id, "RealPlayer", 60_000);
+        assertEquals("RealPlayer", tracker.resolve("RealPlayer"));
     }
 }

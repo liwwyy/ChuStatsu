@@ -1,6 +1,7 @@
 package dev.chustatsu.stats;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
@@ -136,6 +137,15 @@ public final class PikaStatsClientTest {
             key.set("working-key");
             assertEquals(StatsView.Status.READY, await(client, "Alice", 0).status());
             assertEquals(3, calls.get());
+            // Entering a rejected key again allows one more attempt with it.
+            key.set("rejected-key");
+            assertTrue(client.authenticationFailed());
+            client.retryKey();
+            assertFalse(client.authenticationFailed());
+            client.get("RetriedUser", 0, 0, 300);
+            for (int i = 0; i < 300 && !client.authenticationFailed(); i++) Thread.sleep(10);
+            assertTrue(client.authenticationFailed());
+            assertEquals(4, calls.get());
         } finally {
             client.close();
             server.stop(0);

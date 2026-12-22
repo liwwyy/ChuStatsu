@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /** Waiting-room arrival groups are a visual hint, not proof of party membership. */
 final class OtherPartyTracker {
@@ -18,14 +19,14 @@ final class OtherPartyTracker {
     }
 
     void arrived(String name, long time) {
-        if (waiting && valid(name)) arrivals.put(name.toLowerCase(Locale.ROOT), time);
+        if (waiting && PlayerNames.valid(name)) arrivals.put(name.toLowerCase(Locale.ROOT), time);
     }
 
     void left(String name) {
         if (name != null) arrivals.remove(name.toLowerCase(Locale.ROOT));
     }
 
-    int group(String name, int windowMs, java.util.function.Predicate<String> excluded) {
+    int group(String name, int windowMs, Predicate<String> excluded) {
         if (!waiting || name == null) return -1;
         String key = name.toLowerCase(Locale.ROOT);
         if (!arrivals.containsKey(key) || excluded.test(key)) return -1;
@@ -49,9 +50,5 @@ final class OtherPartyTracker {
             start = end;
         }
         return -1;
-    }
-
-    private static boolean valid(String name) {
-        return name != null && name.matches("[A-Za-z0-9_]{3,16}");
     }
 }

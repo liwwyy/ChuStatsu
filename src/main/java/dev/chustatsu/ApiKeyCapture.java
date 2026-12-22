@@ -30,7 +30,7 @@ public final class ApiKeyCapture {
 
     String observe(String message, long now) {
         if (message == null) return null;
-        for (String line : message.replaceAll("(?i)§[0-9a-fk-or]", "").split("\\R")) {
+        for (String line : FormatCodes.strip(message).split("\\R")) {
             String plain = line.trim();
             // The prefix and whole-line match exclude a player's echoed copy of the response.
             if (plain.equalsIgnoreCase("(!) Your stats API key:")) {
@@ -41,6 +41,12 @@ public final class ApiKeyCapture {
             }
         }
         return null;
+    }
+
+    /** Returns a key typed by the player, or null when it cannot be one. */
+    static String parseManual(String input) {
+        String key = normalize(input);
+        return key.length() > "pika_".length() && key.startsWith("pika_") ? key : null;
     }
 
     public static String normalize(String key) {
