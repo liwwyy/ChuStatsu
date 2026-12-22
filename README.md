@@ -57,7 +57,7 @@
 - Highlights party members and friends in TAB and the HUD. Party members can be placed first, followed by friends found in cached PikaNetwork profiles.
 - An optional experimental setting groups players who arrive in a waiting room at about the same time; its arrival window is adjustable.
 - Adds one selected statistic to player nametags: **FKDR**, **level**, **WLR**, **winstreak**, **final kills**, **wins**, or **beds**. Place it above or alongside the username and choose where nametag stats appear.
-- Includes optional, experimental denick tracking based on unambiguous scoreboard team name replacements. It can be limited to waiting rooms and can show a resolved real name when one is found; detection is not guaranteed.
+- Includes optional, experimental denicking, off by default. It links a nick to its real player through a shared player UUID, or through a team name replacement when the nick has no profile of its own. It shows the real statistics and name when one is found; detection is not guaranteed.
 
 </details>
 
@@ -86,6 +86,7 @@
 - Honors API `Retry-After` responses with a shared cooldown, then retries rate-limited players. Nicked, no-stats, rate-limited, and other API errors use a single status field instead of repeating a message across every column.
 - By default, runs only on PikaNetwork BedWars and limits statistics requests to games and waiting rooms. These restrictions and the maximum number of players requested from the API are configurable.
 - Use `/chustatsu` (or `/chuoverlay`) to open settings and `/stats <player>` to look up a player. A keybind can toggle the mod.
+- Statistics need a PikaNetwork API key. The mod fetches one automatically by default; otherwise run `/apikey`, then `/setapikey <key>`. The key is saved locally and the command is never sent to the server.
 
 </details>
 
@@ -102,4 +103,4 @@ Use Java 25 and the project-local Gradle cache:
 GRADLE_USER_HOME="$PWD/.gradle" ./gradlew build
 ```
 
-The remapped mod jar is `build/libs/chustatsu-1.2.0+mc1.8.9.jar`. The build runs the JUnit and local HTTP tests.
+The remapped mod jar is `build/libs/chustatsu-1.3.0+mc1.8.9.jar`. The build runs the JUnit and local HTTP tests.
